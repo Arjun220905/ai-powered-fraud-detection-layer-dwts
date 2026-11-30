@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from tempfile import TemporaryDirectory
 
 import pandas as pd
+import pytest
 from fastapi.testclient import TestClient
 
 from app.blockchain.live_features import LiveWalletFeatures
@@ -381,3 +382,22 @@ def test_confirmed_chain_resumes_recently_or_catches_up_in_order(monkeypatch):
     asyncio.run(main.ingest_live_blocks(app))
     assert seen == [11, 12]
     assert not gaps
+
+def test_shared_api_requires_admin_before_loading_model(monkeypatch):
+    from app.main import app, validate_api_access
+
+    for name in ("DWTS_LOCAL_DEMO", "ADMIN_API_KEY", "API_KEY", "VIEWER_API_KEY", "REVIEWER_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("VIEWER_API_KEY", "viewer-key-for-unit-test")
+    with pytest.raises(RuntimeError, match="Set ADMIN_API_KEY or API_KEY"):
+        with TestClient(app):
+            pass
+    monkeypatch.setenv("API_KEY", " " * 10 + "short" + " " * 10)
+    with pytest.raises(ValueError, match="at least 16"):
+        validate_api_access()
+    monkeypatch.setenv("API_KEY", "admin-key-for-unit-test")
+    validate_api_access()
+    monkeypatch.delenv("API_KEY")
+    monkeypatch.delenv("VIEWER_API_KEY")
+    monkeypatch.setenv("DWTS_LOCAL_DEMO", "1")
+    validate_api_access()

@@ -207,6 +207,8 @@ def main() -> int:
     group = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt" else {"start_new_session": True}
     origins = os.getenv("ALLOWED_ORIGINS", "")
     env = {**os.environ, "VITE_API_URL": backend_url,
+           # Both child servers bind to loopback. Raw Uvicorn and Compose require credentials.
+           "DWTS_LOCAL_DEMO": "1",
            "ALLOWED_ORIGINS": f"{origins},{frontend_url},http://localhost:{frontend_port}"}
     processes = []
     try:

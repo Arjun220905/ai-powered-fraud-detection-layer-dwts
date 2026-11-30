@@ -80,6 +80,14 @@ def configured_api_keys() -> dict[str, str]:
     }
 
 
+def validate_api_access() -> None:
+    keys = configured_api_keys()
+    if os.getenv("DWTS_LOCAL_DEMO") != "1" and "admin" not in keys:
+        raise ValueError("Set ADMIN_API_KEY or API_KEY before starting a shared API; use dev.py for a local demo")
+    if any(len(value) < 16 for value in keys.values()):
+        raise ValueError("Each configured API key must contain at least 16 characters")
+
+
 def request_role(request: Request) -> str | None:
     supplied = request.headers.get("X-API-Key", "")
     for role, configured in configured_api_keys().items():
@@ -108,6 +116,7 @@ def required_role(path: str, method: str) -> str | None:
 async def lifespan(app: FastAPI):
     tasks = []
     try:
+        validate_api_access()
         if not MODEL_PATH.is_file():
             raise RuntimeError(f"Model not found at {MODEL_PATH}; run train_model.py first")
         artifact = joblib.load(MODEL_PATH)
@@ -151,13 +160,6 @@ async def lifespan(app: FastAPI):
         app.state.drift_threshold = float(os.getenv("LIVE_DRIFT_Z_THRESHOLD", "3"))
         if not math.isfinite(app.state.drift_threshold) or app.state.drift_threshold <= 0:
             raise ValueError("LIVE_DRIFT_Z_THRESHOLD must be a positive finite number")
-        short_keys = [
-            name for name in (
-                "API_KEY", "VIEWER_API_KEY", "REVIEWER_API_KEY", "ADMIN_API_KEY"
-            ) if os.getenv(name) and len(os.getenv(name, "")) < 16
-        ]
-        if short_keys:
-            raise ValueError(f"{', '.join(short_keys)} must contain at least 16 characters")
         app.state.store.expire_pending(app.state.pending_ttl_seconds)
         app.state.store.prune_pending(
             app.state.pending_retention_seconds, app.state.pending_max_records

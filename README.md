@@ -109,6 +109,12 @@ The same SQLAlchemy store supports both databases. A database lease elects exact
 Ethereum-ingestion worker while other API instances serve the shared cached results.
 Rate limits, audit records, reviewed labels, block state, and wallet scores are shared.
 
+The Compose stack publishes PostgreSQL, the API and the dashboard on host loopback.
+For the full stack, set `ADMIN_API_KEY` to a random value of at least 16 characters
+in `.env`, then run `docker compose up --build`. The standalone server also requires
+an admin key at startup. The loopback-only `dev.py` launcher supports a keyless local
+demo. Configured keys still apply when using that launcher.
+
 Set `VIEWER_API_KEY`, `REVIEWER_API_KEY`, and `ADMIN_API_KEY` for role-separated
 access through the `X-API-Key` header. `API_KEY` remains an admin-compatible fallback.
 The dashboard keeps a key only in browser session storage and uses it for screening,
