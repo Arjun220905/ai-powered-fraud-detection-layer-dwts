@@ -15,7 +15,7 @@ test('the launcher serves a real replay decision and isolated trust history', as
   const walletUrl = new URL(`/api/wallets/${payload.address}?page=1`, response.url())
   expect((await page.request.get(walletUrl.href)).status()).toBe(404)
   await expect(page.getByRole('button', { name: 'Pause Dataset replay' })).toBeVisible()
-  await expect(page.getByText(/\d+ events in view/)).toBeVisible()
+  await expect(page.getByText(/last \d+ wallets/i)).toBeVisible()
   await page.getByRole('button', { name: 'Pause Dataset replay' }).click()
   await page.getByRole('button', { name: 'Save current assessment' }).click()
   const desk = page.getByRole('region', { name: 'Case desk', exact: true })
