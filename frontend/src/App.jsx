@@ -1,5 +1,4 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
-import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 const Intelligence = lazy(() => import('./Intelligence'))
 import { readResponse, formatApiDate, blockAge } from './api'
 import CaseDesk from './CaseDesk'
@@ -64,7 +63,6 @@ export default function App() {
   const decisionEvidence = screenResult || latest
   const live = mode === 'live'
   const pending = mode === 'pending'
-  const chart = [...feed].reverse().map((item, index) => ({ event: index + 1, score: item.trust_score, risk: Math.round(item.fraud_probability * 100) }))
   const providerReady = Boolean(system?.connected)
   const ingestion = system?.ingestion
   const chainGap = ingestion?.latest_skipped_range
@@ -351,6 +349,34 @@ export default function App() {
 
       {(live || pending || error) && <div className={`source-notice ${error ? 'notice-error' : ''}`} role={error ? 'alert' : 'status'}><span className="pulse-dot" />{error || (live ? `Confirmed-chain mode. ${block ? `Block ${block}. ` : ''}Cold wallets remain in Observe.` : 'Pending decisions are advisory and never change DWTS before confirmation.')}</div>}
 
+
+      <section className="decision-rail" aria-label="Current risk decision">
+        <div className="rail-identity"><p className="eyebrow">Current wallet</p><strong>{latest ? shortAddress(latest.address) : 'No wallet selected'}</strong><span>{latest?.source || MODES[mode].note}</span></div>
+        <div className="rail-meter"><MetricBar label="Trust" value={latest?.trust_score} suffix="/100" tone="trust" /><MetricBar label="Fraud likelihood" value={latest ? latest.fraud_probability * 100 : null} suffix="%" tone="risk" /></div>
+        <div className="rail-decision"><p>Suggested next step</p><RiskBadge action={latest?.risk_action || 'Waiting'} large /><span>{latest ? `${latest.latency_ms ?? latest.decision_ms ?? '—'} ms decision` : 'Press Start to see a result'}</span></div>
+        <button className={`stream-control ${running ? 'is-running' : ''}`} type="button" onClick={() => setRunning(value => !value)}><span className="control-glyph" aria-hidden="true">{running ? 'Ⅱ' : '▶'}</span><span>{running ? 'Pause' : 'Start'}<small>{MODES[mode].label}</small></span></button>
+      </section>
+
+      {walletAddress(latest?.address) && <div className="feed-case-actions">
+        <button type="button" onClick={() => saveAssessment(latest, mode)}>Save current assessment</button>
+        <a href="#case-desk">Open case desk</a>
+      </div>}
+      <section className="monitor-grid">
+        <div className="panel trace-panel">
+          <PanelHeading title={latest ? `Why ${latest.risk_action.toLowerCase()}?` : 'Why this decision'} meta={latest ? shortAddress(latest.address) : 'No wallet yet'} />
+          {latest ? <TopReasons reasons={latest.explanation} /> : <EmptyState title="No decisions yet" body={`Start ${MODES[mode].label.toLowerCase()} to see what raises or lowers a wallet’s risk.`} />}
+          <RiskStrip feed={feed} selected={screen.sender} onSelect={loadEvent} />
+        </div>
+        <div className="panel feed-panel">
+          <PanelHeading kicker="EVENT LEDGER" title={live ? 'Confirmed transactions' : pending ? 'Pending transactions' : 'Historical snapshots'} meta={running ? 'Receiving' : 'Paused'} />
+          <div className="event-ledger">{feed.length ? feed.map(item => <article className={`event-row ${screen.sender === item.address ? 'is-selected' : ''}`} key={item.displayKey ?? item.sequence}>
+            <button className="event-address" type="button" aria-pressed={screen.sender === item.address} onClick={() => loadEvent(item)} title="Load this event into pre-broadcast screening"><span className="address-ident" aria-hidden="true">{item.address.slice(2, 4).toUpperCase()}</span><span><strong>{shortAddress(item.address)}</strong><small>{live ? `Block ${item.block_number} · ${item.value_eth} ETH` : pending ? `${item.status} · ${item.value_eth} ETH` : `Snapshot ${item.sequence} · label ${item.actual_label}`}</small></span></button>
+            <div className="event-risk"><strong>{(item.fraud_probability * 100).toFixed(1)}%</strong><RiskBadge action={item.risk_action} /></div>
+            {item.contract_call && <p className="contract-note">{item.contract_call.method} · {item.contract_call.selector}</p>}
+          </article>) : <EmptyState title="Ledger is empty" body="Incoming decisions will appear here." />}</div>
+        </div>
+      </section>
+
       <section className="panel chain-health" aria-label="Confirmed chain health">
         <div className="chain-summary">
           <div><h2>Confirmed chain health</h2><p>{ingestion?.last_confirmed_timestamp != null
@@ -367,36 +393,6 @@ export default function App() {
           {chainGap && <div><dt>Latest skipped range</dt><dd>{chainGap.from_block.toLocaleString()}–{chainGap.to_block.toLocaleString()}</dd></div>}
         </dl></details>
         {(statusError || chainError) && <p className="source-notice notice-error" role="status">{statusError || chainError} {live && feed.length > 0 && 'Displayed decisions may be stale.'}</p>}
-      </section>
-
-      <section className="decision-rail" aria-label="Current risk decision">
-        <div className="rail-identity"><p className="eyebrow">Current wallet</p><strong>{latest ? shortAddress(latest.address) : 'No wallet selected'}</strong><span>{latest?.source || MODES[mode].note}</span></div>
-        <div className="rail-meter"><MetricBar label="Trust" value={latest?.trust_score} suffix="/100" tone="trust" /><MetricBar label="Fraud likelihood" value={latest ? latest.fraud_probability * 100 : null} suffix="%" tone="risk" /></div>
-        <div className="rail-decision"><p>Suggested next step</p><RiskBadge action={latest?.risk_action || 'Waiting'} large /><span>{latest ? `${latest.latency_ms ?? latest.decision_ms ?? '—'} ms decision` : 'Press Start to see a result'}</span></div>
-        <button className={`stream-control ${running ? 'is-running' : ''}`} type="button" onClick={() => setRunning(value => !value)}><span className="control-glyph" aria-hidden="true">{running ? 'Ⅱ' : '▶'}</span><span>{running ? 'Pause' : 'Start'}<small>{MODES[mode].label}</small></span></button>
-      </section>
-
-      {walletAddress(latest?.address) && <div className="feed-case-actions">
-        <button type="button" onClick={() => saveAssessment(latest, mode)}>Save current assessment</button>
-        <a href="#case-desk">Open case desk</a>
-      </div>}
-      <section className="monitor-grid">
-        <div className="panel trace-panel">
-          <PanelHeading kicker="DECISION TRACE" title="Latest observed wallets" meta={`${feed.length} events in view`} />
-          <div className="trace-chart">
-            {chart.length ? <ResponsiveContainer width="100%" height="100%"><AreaChart data={chart} margin={{top: 10, right: 4, left: -20, bottom: 0}}><defs><linearGradient id="trust-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="var(--trust-accent)" stopOpacity=".28"/><stop offset="1" stopColor="var(--trust-accent)" stopOpacity="0"/></linearGradient></defs><CartesianGrid stroke="var(--grid-line)" vertical={false}/><XAxis dataKey="event" stroke="var(--text-muted)" tickLine={false} axisLine={false}/><YAxis domain={[0, 100]} stroke="var(--text-muted)" tickLine={false} axisLine={false}/><Tooltip content={<TraceTooltip />} /><Area type="monotone" dataKey="score" stroke="var(--trust-accent)" strokeWidth={2} fill="url(#trust-fill)" isAnimationActive={false}/></AreaChart></ResponsiveContainer> : <EmptyState title="No decisions yet" body={`Start ${MODES[mode].label.toLowerCase()} to populate the trace.`} />}
-          </div>
-          <p className="chart-disclaimer">Each point is a different incoming wallet observation—not one wallet’s score history.</p>
-        </div>
-
-        <div className="panel feed-panel">
-          <PanelHeading kicker="EVENT LEDGER" title={live ? 'Confirmed transactions' : pending ? 'Pending transactions' : 'Historical snapshots'} meta={running ? 'Receiving' : 'Paused'} />
-          <div className="event-ledger">{feed.length ? feed.map(item => <article className={`event-row ${screen.sender === item.address ? 'is-selected' : ''}`} key={item.displayKey ?? item.sequence}>
-            <button className="event-address" type="button" aria-pressed={screen.sender === item.address} onClick={() => loadEvent(item)} title="Load this event into pre-broadcast screening"><span className="address-ident" aria-hidden="true">{item.address.slice(2, 4).toUpperCase()}</span><span><strong>{shortAddress(item.address)}</strong><small>{live ? `Block ${item.block_number} · ${item.value_eth} ETH` : pending ? `${item.status} · ${item.value_eth} ETH` : `Snapshot ${item.sequence} · label ${item.actual_label}`}</small></span></button>
-            <div className="event-risk"><strong>{(item.fraud_probability * 100).toFixed(1)}%</strong><RiskBadge action={item.risk_action} /></div>
-            {item.contract_call && <p className="contract-note">{item.contract_call.method} · {item.contract_call.selector}</p>}
-          </article>) : <EmptyState title="Ledger is empty" body="Incoming decisions will appear here." />}</div>
-        </div>
       </section>
 
       <section className="work-grid">
@@ -460,7 +456,47 @@ function StatusDot({ active, label }) { return <span className="status-dot"><i c
 function RiskBadge({ action, large = false }) { return <span className={`risk-badge risk-${String(action).toLowerCase()} ${large ? 'is-large' : ''}`}>{action}</span> }
 function SystemMetric({ label, value, tone = '' }) { return <div className={`system-metric ${tone}`}><span>{label}</span><strong>{String(value)}</strong></div> }
 function MetricBar({ label, value, suffix, tone }) { const number = value == null ? 0 : Math.max(0, Math.min(100, Number(value))); return <div className={`metric-bar ${tone}`}><div><span>{label}</span><strong>{value == null ? '—' : `${Number(value).toFixed(value % 1 ? 1 : 0)}${suffix}`}</strong></div><div className="bar-track"><i style={{width: `${number}%`}}/></div></div> }
-function TraceTooltip({ active, payload }) { if (!active || !payload?.length) return null; const row = payload[0].payload; return <div className="trace-tooltip"><strong>Event {row.event}</strong><span>Trust {row.score}</span><span>Fraud {row.risk}%</span></div> }
+// Plain names for the dataset's column headings. Anything unlisted is shown as it arrives.
+const FEATURE_NAMES = {
+  'Total ERC20 tnxs': 'Number of token transfers',
+  'Unique Received From Addresses': 'Different wallets it received from',
+  'Unique Sent To Addresses': 'Different wallets it sent to',
+  'ERC20 min val rec': 'Smallest token amount received',
+  'ERC20 total Ether received': 'Token value received',
+  'ERC20 uniq rec contract addr': 'Different token contracts received from',
+  'Time Diff between first and last (Mins)': 'Time between first and last activity',
+  'Avg min between received tnx': 'Average time between payments received',
+  'Avg min between sent tnx': 'Average time between payments sent',
+  'Sent tnx': 'Payments sent',
+  'Received Tnx': 'Payments received',
+  'total ether received': 'ETH received',
+  'total Ether sent': 'ETH sent',
+  'total ether balance': 'ETH balance',
+  'avg val received': 'Average ETH received',
+  'min value received': 'Smallest ETH amount received',
+  'max value received': 'Largest ETH amount received',
+}
+function TopReasons({ reasons = [] }) {
+  const top = [...reasons].sort((a, b) => Math.abs(b.impact) - Math.abs(a.impact)).slice(0, 4)
+  if (!top.length) return <EmptyState title="No explanation available" body="This source did not return feature contributions." />
+  const largest = Math.max(...top.map(item => Math.abs(item.impact)))
+  return <ul className="top-reasons">{top.map(item => <li key={item.feature} className={item.impact > 0 ? 'raises' : 'lowers'}>
+    <span title={item.feature}>{FEATURE_NAMES[item.feature.trim()] ?? item.feature}</span>
+    <strong>{item.impact > 0 ? 'Raises risk' : 'Lowers risk'}</strong>
+    <i aria-hidden="true"><b style={{ width: `${Math.max(3, Math.abs(item.impact) / largest * 100)}%` }}/></i>
+  </li>)}</ul>
+}
+function RiskStrip({ feed, selected, onSelect }) {
+  if (!feed.length) return null
+  const wallets = [...feed].reverse()
+  return <div className="risk-strip">
+    <p>Fraud likelihood, last {wallets.length} wallets</p>
+    <div role="group" aria-label="Fraud likelihood by wallet">{wallets.map((item, index) => {
+      const percent = item.fraud_probability * 100
+      return <button key={item.displayKey ?? item.sequence} type="button" className={`strip-${String(item.risk_action).toLowerCase()} ${index === wallets.length - 1 ? 'is-latest' : ''}`} aria-pressed={selected === item.address} aria-label={`${shortAddress(item.address)}, ${percent.toFixed(1)}% fraud likelihood, ${item.risk_action}`} title={`${shortAddress(item.address)} · ${percent.toFixed(1)}%`} onClick={() => onSelect(item)}><i style={{ height: `${Math.max(3, percent)}%` }}/></button>
+    })}</div>
+  </div>
+}
 function LogoMark() { return <svg className="brand-mark" viewBox="0 0 40 40" role="img" aria-label="DWTS shield and trust network"><path className="logo-shield" d="M20 3 34 9v10c0 8.4-5.2 14.2-14 18-8.8-3.8-14-9.6-14-18V9L20 3Z"/><path className="logo-signal" d="M10 21h5l2.5-6 4.5 11 2.5-5H30"/><circle cx="10" cy="21" r="1.7"/><circle cx="30" cy="21" r="1.7"/></svg> }
 function shortAddress(address = '') { return address.length > 16 ? `${address.slice(0, 8)}…${address.slice(-6)}` : address }
 function formatDate(value) { return formatApiDate(value) }
